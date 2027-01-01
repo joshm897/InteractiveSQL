@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sheet SQL</title>
+<meta name="claude:search" content="A tool for querying spreadsheet data with SQL. Paste cells from Google Sheets or Excel, or upload CSV, TSV, JSON or XLSX files, type a SQLite query, and the result updates live below the data while the original shows which rows were kept or dropped. Has a searchable SQL menu with templates, editable cells, joins, saved queries, and export to CSV, Excel or JSON. Also called a SQL playground or CSV query tool.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#0b0f1e,#eef1fb);--soft:light-dark(#566078,#a0a9c4);--zone:light-dark(#eef2ff,#141a30);--line:light-dark(#cfd7ee,#2b3454);--blue:light-dark(#1240e0,#8ea6ff);--strip:light-dark(#1240e0,#1a3bb8);--keep:light-dark(#dbe4ff,#1d2a5c);--on:light-dark(#ffe08a,#6b5200);--bad:light-dark(#b3141f,#ff9a9a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.1;margin:0}
+h2{font-size:20px}
+.band{padding:18px max(16px,calc((100% - 1240px)/2))}
+.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.gap{margin-left:auto}
+button,select,input,textarea{font:inherit;color:inherit}
+button,.pick{min-height:40px;padding:6px 14px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer;font-size:15px}
+button:hover{border-color:var(--blue)}button:disabled{opacity:.45;cursor:default}
+.main{background:var(--strip);border-color:var(--strip);color:#fff;font-weight:600}
+:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.note{color:var(--soft);font-size:14px;margin:0}
+.scroll{overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+table{border-collapse:separate;border-spacing:0;font-size:15px;min-width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:7px 12px;border:0 solid var(--line);border-width:0 1px 1px 0;text-align:left;white-space:pre;max-width:420px;overflow:hidden;text-overflow:ellipsis}
+th{position:sticky;top:0;background:var(--zone);z-index:1;font-weight:600}
+td.n,th.n{text-align:right}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--strip);color:#fff}header.band{padding-block:14px}
+h1{font-size:30px}header p{margin:0;font-size:15px}
+</style>
+<header class="band row"><h1>Sheet SQL</h1><p>Paste cells, query them with SQL. Your data stays in this browser.</p></header>
+
+<style>
+#tabs button{border-radius:6px 6px 0 0;border-bottom:3px solid transparent}
+#tabs [aria-selected=true]{border-bottom-color:var(--blue);font-weight:600}
+#tabs small{color:var(--soft);font-weight:400;font-size:13px;margin-left:6px}
+#data{max-height:min(40vh,420px)}
+#data td.g,#data th.g{width:1%;padding:0;text-align:center;color:var(--soft);background:var(--zone);font-weight:400}
+.g button{min-height:34px;min-width:40px;border:0;background:none;padding:0 8px;font-size:13px;color:inherit}
+.g button:hover span,.g button:focus-visible span{display:none}.g button:hover::after,.g button:focus-visible::after{content:"Delete";color:var(--bad)}
+#data select{display:block;border:0;background:none;color:var(--soft);font-size:13px;font-weight:400;padding:2px 0;margin-left:-3px;cursor:pointer}
+#data [contenteditable]{cursor:text;outline-offset:-2px}#data th [contenteditable]{display:block;min-width:30px;min-height:22px}
+#data td[contenteditable]:focus{background:var(--bg);color:var(--ink);text-decoration:none}
+tr.keep td:not(.g){background:var(--keep)}tr.drop td:not(.g){color:var(--soft);text-decoration:line-through}
+tr.on td:not(.g){background:var(--on);color:var(--ink);text-decoration:none}
+#paste{background:var(--zone);padding:14px;border-radius:6px;margin-block:12px}
+#pasteBox{display:block;width:100%;height:110px;margin-block:8px;padding:10px;border:1px dashed var(--blue);border-radius:6px;background:var(--bg);resize:vertical;font:16px/1.4 "JetBrains Mono",monospace;white-space:pre}
+.pick{display:inline-flex;align-items:center;gap:6px;padding-block:0}.pick select,.pick input{border:0;background:none;height:38px;font-weight:600}.pick input{width:110px}
+.pick option{background:var(--bg);color:var(--ink)}
+</style>
+<section class="band" aria-label="Your data">
+  <div class="row" style="margin-bottom:12px"><h2>Your data</h2><p class="note" id="used" aria-live="polite"></p>
+    <span class="row gap"><button id="undo" disabled>Undo</button><button id="replace" class="main">Paste data</button><button id="upload">Upload file</button><button id="add">Add a sheet to join</button></span></div>
+  <div id="paste" hidden>
+    <label for="pasteBox" id="pasteLabel">Copy cells in Google Sheets or Excel, then paste here.</label>
+    <textarea id="pasteBox" spellcheck="false" placeholder="Ctrl+V or ⌘V"></textarea>
+    <div class="row"><button id="pasteGo" class="main">Use this data</button><button id="pasteFile">Choose a file instead</button><button id="pasteNo">Cancel</button><span class="note" id="pasteErr" role="status"></span></div>
+  </div>
+  <p class="note" id="fileMsg" role="status" style="margin-bottom:8px" hidden></p>
+  <input type="file" id="file" multiple hidden accept=".csv,.tsv,.txt,.json,.xlsx,.xlsm" aria-label="Upload data files">
+  <div class="row" id="tabs" role="tablist" style="margin-top:12px;gap:4px"></div>
+  <div class="scroll" id="data" tabindex="-1"></div>
+  <div class="row" style="margin-top:10px">
+    <button id="addRow">Add row</button><button id="addCol">Add column</button>
+    <label class="pick">Column names: <select id="mode"><option value="top">Top row</option><option value="side">First column</option><option value="none">None</option></select></label>
+    <label class="pick">Table name: <input id="tname" spellcheck="false" autocomplete="off"></label>
+    <button id="drop" hidden>Remove sheet</button>
+    <span class="note" id="sample">Sample data. Click any cell to edit it, or drop a file anywhere on the page.</span>
+  </div>
+</section>
+
+<style>
+#query{background:var(--zone)}
+#ed{position:relative;border:1px solid var(--line);border-radius:6px;background:var(--bg);margin-block:12px}
+#ed:focus-within{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+#ed pre,#sql{margin:0;padding:14px;border:0;font:16px/1.55 "JetBrains Mono",ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;letter-spacing:0;tab-size:2}
+#ed pre{min-height:128px;pointer-events:none}
+#sql{position:absolute;inset:0;width:100%;height:100%;background:none;color:transparent;caret-color:var(--ink);resize:none;outline:0;overflow:hidden}
+#sql::selection{background:color-mix(in srgb,var(--blue) 35%,transparent)}
+.k{color:var(--blue);font-weight:500}.s{color:light-dark(#8a4b00,#ffc978)}.c{color:var(--soft)}
+.chips{gap:6px;margin-top:8px}.chips button{min-height:36px;padding:4px 10px;font-size:14px}.chips .note{width:76px}
+#menu{border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:14px;max-height:min(62vh,560px);overflow:auto;margin-bottom:12px}
+#menu h3{font-size:15px;font-weight:600;margin:18px 0 8px}#menu h3:first-child{margin-top:0}
+#find{width:100%;height:42px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);margin-bottom:14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:8px}
+.cards button{text-align:left;padding:9px 12px;display:block}.cards b,.cards span{display:block}.cards span{font-size:13px;color:var(--soft);line-height:1.35}
+.cards b{font:500 15px/1.4 "JetBrains Mono",ui-monospace,monospace}
+.big button{background:var(--strip);border-color:var(--strip);color:#fff;padding:12px 14px}.big b{font-size:18px}.big span{color:#fff;opacity:.88}.big button:hover{filter:brightness(1.12)}
+#more{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:4px 28px}#more h3{margin:16px 0 4px}
+#more button{display:flex;gap:12px;width:100%;min-height:36px;border:0;padding:5px 6px;text-align:left;align-items:baseline;border-radius:4px;background:none}#more button:hover{background:var(--zone)}
+#more b{font:500 14px/1.4 "JetBrains Mono",ui-monospace,monospace;color:var(--blue);flex:0 0 132px;overflow-wrap:anywhere}#more span{font-size:14px;color:var(--soft)}
+.pair{display:inline-flex}.pair button:first-child{border-radius:6px 0 0 6px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pair button+button{border-radius:0 6px 6px 0;border-left:0}
+</style>
+<section class="band" id="query" aria-label="Query">
+  <div class="row"><h2><label for="sql">SQL query</label></h2><p class="note">SQLite syntax. Updates as you type.</p><span class="row gap"><button id="open" class="main" aria-expanded="false" aria-controls="menu">SQL menu</button><button id="save">Save query</button></span></div>
+  <div id="ed"><pre id="paint" aria-hidden="true"></pre><textarea id="sql" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea></div>
+  <div id="menu" hidden>
+    <input type="search" id="find" placeholder="Search SQL, such as join, average or date" aria-label="Search the SQL menu" autocomplete="off">
+    <div id="items"></div>
+  </div>
+  <div class="row chips" id="saved"></div>
+</section>
+
+<style>
+#out{max-height:70vh;margin-top:12px}#out tr{cursor:pointer}#out tbody tr:hover td,#out tr.pin td{background:var(--on)}
+#out.old{opacity:.5}.nul{color:var(--soft);font-size:13px}.empty{padding:28px 16px;margin:0;color:var(--soft)}
+#exp{position:relative}#exp summary{list-style:none;min-height:40px;padding:7px 14px;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-size:15px}#exp summary::-webkit-details-marker{display:none}#exp summary:hover{border-color:var(--blue)}
+#exp div{position:absolute;right:0;top:46px;z-index:5;width:230px;padding:6px;background:var(--bg);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px #0003}#exp div button{display:block;width:100%;text-align:left;border:0}#exp div button:hover{background:var(--zone)}
+#msg{min-height:22px;margin-top:8px}#msg.bad{color:var(--bad)}
+</style>
+<section class="band" aria-label="Result" style="padding-bottom:48px">
+  <div class="row"><h2>Result</h2><p class="note" id="count" aria-live="polite">Starting the SQL engine…</p><span class="row gap"><button id="copy" class="main" disabled>Copy for Sheets</button><details id="exp" hidden><summary>Export file</summary><div><button data-f="csv">Result as CSV</button><button data-f="xlsx">Result as Excel</button><button data-f="json">Result as JSON</button><button data-f="all">Your sheets as Excel</button></div></details></span></div>
+  <p class="note" id="msg" role="status"></p>
+  <div class="scroll" id="out"></div>
+</section>
+
+<script src="fflate.js"></script>
+<script src="logic.js"></script>
+<script src="files.js"></script>
+<script src="menu.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id), KEY = 'sheet-sql-v1', PAGE = 300;
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const SAMPLE = 'session\titem\tts\ttype\n100\t5\t1000\tclicks\n100\t5\t2000\tcarts\n100\t8\t3000\tclicks\n200\t5\t1500\tclicks\n200\t5\t2500\torders';
+const QUERY = 'SELECT type, COUNT(*) AS events, MIN(ts) AS first_ts\nFROM sheet1\nWHERE session = 100\nGROUP BY type\nORDER BY events DESC';
+const fresh = (name, text, mode = 'top') => ({ name, mode, types: [], ...gridToSheet(parseGrid(text), mode) });
+
+let st = { sheets: [fresh('sheet1', SAMPLE)], at: 0, sql: QUERY, saved: [], sample: true };
+let past = [], tables = [], last = null, links = null, pin = -1, rowsShown = PAGE, outShown = PAGE, pasteAs = 'replace';
+const cur = () => st.sheets[st.at];
+
+/* ---------- saving ---------- */
+let saveTimer;
+function flush() {
+  clearTimeout(saveTimer); saveTimer = 0;
+  try { localStorage.setItem(KEY, JSON.stringify(st)); }
+  catch { try { localStorage.setItem(KEY, JSON.stringify({ ...st, sheets: null })); } catch {} $('fileMsg').hidden = false; $('fileMsg').textContent = 'This data is too big to be remembered here after you close the page. Your queries still are.'; } // too big: keep the queries
+}
+addEventListener('pagehide', () => { if (saveTimer) flush(); });
+function persist() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 300);
+  window.claude?.hot?.snapshot?.(() => st);
+}
+function remember() { past.push({ sheets: st.sheets.map(s => ({ ...s, names: [...s.names], types: [...s.types], rows: [...s.rows] })), at: st.at, sql: st.sql, sample: st.sample }); if (past.length > 50) past.shift(); $('undo').disabled = false; }
+function undo() {
+  const p = past.pop(); if (!p) return;
+  const sql = p.sheets.map(s => s.name).join() === st.sheets.map(s => s.name).join() ? st.sql : p.sql;
+  Object.assign(st, p); $('undo').disabled = !past.length;
+  if (sql !== st.sql) st.sql = sql; if ($('sql').value !== st.sql) setSQL(st.sql);
+  redraw();
+}
+
+/* ---------- engine ---------- */
+let worker, waiting = new Map(), seq = 0, ready;
+function script(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.body.append(s); }); }
+function boot() {
+  ready = new Promise((ok, no) => {
+    try {
+      worker = new Worker('engine.js');
+      worker.onmessage = e => { if (e.data.ready) return ok(); const w = waiting.get(e.data.id); waiting.delete(e.data.id); w?.(e.data); };
+      worker.onerror = no;
+    } catch (e) { no(e); }
+  }).catch(async () => { worker = null; if (!window.handle) { await script('sql-asm.js'); await script('engine.js'); } });
+  return ready;
+}
+async function call(m, ms) {
+  await ready;
+  if (!worker) try { return await handle(m); } catch (e) { return { error: String(e.message || e) }; }
+  return new Promise(ok => {
+    const id = ++seq;
+    const timer = ms && setTimeout(() => { waiting.delete(id); worker.terminate(); boot(); dirty = true; ok({ error: 'slow' }); }, ms);
+    waiting.set(id, r => { clearTimeout(timer); ok(r); });
+    worker.postMessage({ ...m, id });
+  });
+}
+
+let dirty = true, busy = false, again = false, runTimer;
+const soon = () => { clearTimeout(runTimer); runTimer = setTimeout(run, 120); };
+async function run() {
+  if (busy) { again = true; return; }
+  busy = true;
+  try {
+    const sql = st.sql;
+    if (dirty) { dirty = false; const r = await call({ op: 'load', tables }); if (r.error) { fail(r.error); return; } }
+    if (!tokens(sql).some(t => t.kind !== 'space' && t.kind !== 'comment' && t.v !== ';')) { last = links = null; $('msg').textContent = ''; drawOut('Type a query, or open the SQL menu for templates.'); return; }
+    const plan = traceQuery(sql, tables.map(t => t.name));
+    const r = await call({ op: 'run', sql, trace: plan?.sql }, 5000);
+    if (r.error) { fail(r.error); return; }
+    last = r.result; links = plan ? linkRows(r.result, r.trace, plan) : null; pin = -1; outShown = PAGE;
+    $('msg').className = 'note';
+    $('msg').textContent = !last ? '' : links ? 'Point at or tap a result row to see the rows it came from.' : 'Source rows aren’t highlighted for this kind of query.';
+    drawOut('This statement returns no rows to show. Add a SELECT after it to see its effect; your pasted data is never changed.');
+  } catch (e) { fail(String(e.message || e)); }
+  finally { busy = false; if (again) { again = false; run(); } }
+}
+function fail(e) {
+  links = null; mark();
+  const col = /no such column: (.+)/.exec(e), tab = /no such table: (.+)/.exec(e);
+  $('msg').className = /incomplete input/.test(e) ? 'note' : 'note bad';
+  $('msg').textContent = e === 'slow' ? 'Stopped after 5 seconds. Try a narrower query or add a LIMIT.'
+    : /incomplete input/.test(e) ? 'The query isn’t finished yet.'
+    : col ? `There’s no column called ${col[1]}. Columns: ${tables.map(t => t.cols.map(c => c.name).join(', ')).join('; ')}.`
+    : tab ? `There’s no table called ${tab[1]}. Tables: ${tables.map(t => t.name).join(', ')}.` : 'SQL error: ' + e;
+  $('out').classList.add('old'); $('copy').disabled = true;
+  $('count').textContent = last ? 'Showing the last result that worked' : '';
+}
+
+/* ---------- drawing ---------- */
+const changed = () => { tables = st.sheets.map(toTable); dirty = true; persist(); soon(); };
+function redraw() { rowsShown = PAGE; changed(); drawData(); drawChips(); }
+
+function drawData() {
+  const s = cur(), t = tables[st.at], cls = t.cols.map(c => c.type === 'number' ? ' class="n"' : '');
+  $('data').innerHTML = `<table><thead><tr><th class="g"></th>${s.names.map((n, i) => `<th><span contenteditable="plaintext-only" data-h="${i}" role="textbox" aria-label="Name of column ${i + 1}">${esc(n)}</span><select data-t="${i}" aria-label="Type of column ${i + 1}">${['', 'number', 'text', 'date'].map(o => `<option value="${o}"${(s.types[i] || '') === o ? ' selected' : ''}>${o || 'auto: ' + t.cols[i].type}</option>`).join('')}</select></th>`).join('')}</tr></thead><tbody>${
+    s.rows.slice(0, rowsShown).map((r, y) => `<tr data-y="${y}"><td class="g"><button data-del="${y}" aria-label="Delete row ${y + 1}"><span>${y + 1}</span></button></td>${s.names.map((_, x) => `<td${cls[x]} contenteditable="plaintext-only" data-x="${x}">${esc(r[x] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table>${
+    s.rows.length > rowsShown ? `<button id="moreRows" style="margin:10px">Show more (${(s.rows.length - rowsShown).toLocaleString()} hidden)</button>` : ''}`;
+  $('mode').value = s.mode; $('tname').value = s.name; $('drop').hidden = st.sheets.length < 2; $('sample').hidden = !st.sample;
+  mark();
+}
+function refreshTypes() {
+  tables[st.at].cols.forEach((c, i) => {
+    const o = $('data').querySelector(`select[data-t="${i}"] option`); if (o) o.textContent = 'auto: ' + guessType(cur().rows.map(r => r[i] ?? ''));
+    $('data').querySelectorAll(`td[data-x="${i}"]`).forEach(td => td.classList.toggle('n', c.type === 'number'));
+  });
+}
+function mark(hover = pin) {
+  const kept = st.sheets.map(() => new Set());
+  links?.forEach(l => l.forEach(x => kept[x.sheet]?.add(x.row)));
+  const on = new Set((links?.[hover] || []).filter(x => x.sheet === st.at).map(x => x.row));
+  $('data').querySelectorAll('tbody tr').forEach((tr, y) => { tr.className = !links ? '' : (kept[st.at].has(y) ? 'keep' : 'drop') + (on.has(y) ? ' on' : ''); });
+  const note = i => links ? `${kept[i].size.toLocaleString()} of ${st.sheets[i].rows.length.toLocaleString()} rows used` : `${st.sheets[i].rows.length.toLocaleString()} rows`;
+  $('used').textContent = note(st.at);
+  $('tabs').hidden = st.sheets.length < 2;
+  $('tabs').innerHTML = st.sheets.map((s, i) => `<button role="tab" data-tab="${i}" aria-selected="${i === st.at}">${esc(s.name)}<small>${note(i)}</small></button>`).join('');
+}
+function drawOut(blank) {
+  const o = $('out'); o.classList.remove('old'); $('copy').disabled = !last;
+  $('count').textContent = last ? `${last.more ? 'First ' : ''}${last.rows.length.toLocaleString()} ${last.rows.length === 1 ? 'row' : 'rows'}` : '';
+  if (!last) o.innerHTML = `<p class="empty">${esc(blank)}</p>`;
+  else {
+    const num = last.columns.map((_, i) => last.rows.some(r => r[i] !== null) && last.rows.every(r => r[i] === null || typeof r[i] === 'number') ? ' class="n"' : '');
+    o.innerHTML = `<table><thead><tr>${last.columns.map((c, i) => `<th${num[i]}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${last.rows.slice(0, outShown).map((r, y) => `<tr data-r="${y}">${r.map((v, i) => `<td${num[i]}>${v === null ? '<span class="nul">null</span>' : esc(show(v))}</td>`).join('')}</tr>`).join('')}</tbody></table>${
+      last.rows.length ? '' : '<p class="empty">No rows match this query.</p>'}${last.rows.length > outShown ? `<button id="moreOut" style="margin:10px">Show more (${(last.rows.length - outShown).toLocaleString()} hidden)</button>` : ''}`;
+  }
+  mark();
+}
+function drawChips() {
+  if (!$('menu').hidden) drawMenu();
+  $('saved').hidden = !st.saved.length;
+  $('saved').innerHTML = '<span class="note">Saved</span>' + st.saved.map((q, i) => `<span class="pair"><button data-q="${esc(q)}" title="${esc(q)}">${esc(q.replace(/\s+/g, ' ').slice(0, 60))}</button><button data-rm="${i}" aria-label="Remove saved query">×</button></span>`).join('');
+}
+function drawMenu() {
+  const want = $('find').value.trim().toLowerCase().split(/\s+/), hit = (...x) => want.every(w => x.join(' ').toLowerCase().includes(w));
+  const card = (attr, name, about) => `<button ${attr}><b>${esc(name)}</b><span>${esc(about)}</span></button>`;
+  const main = MAIN.filter(m => hit(m[1], m[2], 'main clauses'));
+  const temp = templates(tables, st.at).map(([g, l]) => [g, l.filter(x => hit(x[0], x[1], g, 'template'))]).filter(x => x[1].length);
+  const more = FEATURES.map(([g, l], i) => [g, l.map((x, j) => [x, i + '.' + j]).filter(([x]) => hit(x[0], x[2], g))]).filter(x => x[1].length);
+  $('items').innerHTML = (main.length ? `<h3>Main clauses</h3><div class="cards big">${main.map(m => card(`data-main="${m[0]}"`, m[1], m[2])).join('')}</div>` : '')
+    + temp.map(([g, l]) => `<h3>Templates: ${g.toLowerCase()}</h3><div class="cards">${l.map(x => card(`data-q="${esc(x[2])}" title="${esc(x[2])}"`, x[0], x[1])).join('')}</div>`).join('')
+    + (more.length ? `<div id="more">${more.map(([g, l]) => `<section><h3>${esc(g)}</h3>${l.map(([x, id]) => card(`data-add="${id}"`, x[0], x[2])).join('')}</section>`).join('')}</div>` : '')
+    || '<p class="note">Nothing matches that search.</p>';
+}
+function toggleMenu(on) { $('menu').hidden = !on; $('open').setAttribute('aria-expanded', on); $('open').textContent = on ? 'Close menu' : 'SQL menu'; if (on) { drawMenu(); if (matchMedia('(pointer:fine)').matches) $('find').focus({ preventScroll: true }); } }
+function paint() {
+  const c = { string: 's', comment: 'c' };
+  $('paint').innerHTML = tokens(st.sql).map(t => { const k = c[t.kind] || (t.kind === 'word' && KEYWORDS.has(t.v.toLowerCase()) ? 'k' : ''); return k ? `<span class="${k}">${esc(t.v)}</span>` : esc(t.v); }).join('') + '\n';
+}
+
+/* ---------- query editor ---------- */
+// insertText keeps the browser's own undo working in the editor.
+function type(text, all) {
+  const e = $('sql'); e.focus({ preventScroll: true }); if (all) e.select();
+  if (!document.execCommand('insertText', false, text)) { e.setRangeText(text, e.selectionStart, e.selectionEnd, 'end'); onSQL(); }
+}
+function edit(s, e, text, a, b) {
+  const q = $('sql'); q.focus({ preventScroll: true }); q.setSelectionRange(s, e);
+  if (text || s !== e) type(text);
+  q.setSelectionRange(a, b);
+}
+function addMain(name) {
+  const w = MAIN.find(m => m[0] === name)[1], p = placeClause(st.sql, name, tables[st.at]);
+  p ? edit(p.s, p.e, p.text, p.a, p.b) : addSnippet(w + ' ¦', 1);
+}
+function addSnippet(snip, line) {
+  const q = $('sql'), s = q.selectionStart, e = q.selectionEnd, before = st.sql.slice(0, s), after = st.sql.slice(e);
+  const pre = line ? (/\S[^\n]*$/.test(before) ? '\n' : '') : /[\w)"'*,=<>%|]$/.test(before) ? ' ' : '', post = /^[\w"'(]/.test(after) ? (line ? '\n' : ' ') : '';
+  const text = pre + snip.replace('¦', () => st.sql.slice(s, e)) + post, at = s + pre.length + snip.indexOf('¦') + (e - s);
+  edit(s, e, text, at, at);
+}
+function setSQL(q) { $('sql').value = q; st.sql = q; paint(); }
+function onSQL() { st.sql = $('sql').value; paint(); persist(); soon(); }
+$('sql').addEventListener('input', onSQL);
+$('query').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'open') toggleMenu($('menu').hidden);
+  else if (b.dataset.main) addMain(b.dataset.main);
+  else if (b.dataset.add) { const [i, j] = b.dataset.add.split('.'), x = FEATURES[i][1][j]; addSnippet(x[1], x[3]); }
+  else if (b.dataset.q) type(b.dataset.q, true);
+  else if (b.dataset.rm) { st.saved.splice(b.dataset.rm, 1); persist(); drawChips(); }
+});
+$('find').addEventListener('input', drawMenu);
+$('query').addEventListener('keydown', e => { if (e.key === 'Escape' && !$('menu').hidden) { e.preventDefault(); toggleMenu(false); $('open').focus(); } });
+$('save').onclick = () => { const q = st.sql.trim(); if (!q) return; st.saved = [q, ...st.saved.filter(x => x !== q)].slice(0, 30); persist(); drawChips(); flash($('save'), 'Saved'); };
+function flash(b, t) { b.dataset.was ??= b.textContent; b.textContent = t; clearTimeout(b.t); b.t = setTimeout(() => { b.textContent = b.dataset.was; }, 1500); }
+
+/* ---------- pasting ---------- */
+function openPaste(as) {
+  pasteAs = as; $('paste').hidden = false; $('pasteErr').textContent = ''; $('pasteBox').value = '';
+  $('pasteLabel').textContent = as === 'add' ? 'Paste the second sheet here. You can then JOIN it by name.' : 'Copy cells in Google Sheets or Excel, then paste here. This replaces the sheet you’re viewing.';
+  $('pasteBox').focus();
+}
+function usePaste(text, as = pasteAs) {
+  const mode = as === 'add' ? 'top' : cur().mode, grid = parseGrid(text);
+  if (!grid.length) { $('pasteErr').textContent = 'Nothing to read yet. Paste some cells first.'; return; }
+  remember();
+  if (as === 'add') {
+    let n = 2; while (st.sheets.some(s => s.name.toLowerCase() === 'sheet' + n)) n++;
+    st.sheets = [...st.sheets, fresh('sheet' + n, text, mode)]; st.at = st.sheets.length - 1;
+  } else {
+    const old = tables[st.at].cols.map(c => c.name).join(), s = fresh(cur().name, text, mode);
+    st.sheets = st.sheets.map((x, i) => i === st.at ? s : x);
+    // A different set of columns would break the old query, so start from all rows.
+    if (st.sheets.length === 1 && toTable(s).cols.map(c => c.name).join() !== old) setSQL(`SELECT *\nFROM ${quoteName(s.name)}`);
+  }
+  st.sample = false; $('paste').hidden = true; say(''); redraw();
+}
+$('replace').onclick = () => openPaste('replace'); $('add').onclick = () => openPaste('add');
+$('pasteNo').onclick = () => { $('paste').hidden = true; };
+$('pasteGo').onclick = () => usePaste($('pasteBox').value);
+$('pasteBox').addEventListener('paste', e => { const t = e.clipboardData?.getData('text/plain'); if (t && !$('pasteBox').value.trim()) { e.preventDefault(); usePaste(t); } });
+document.addEventListener('paste', e => {
+  if (e.target.closest?.('input,textarea,[contenteditable]')) return;
+  const t = e.clipboardData?.getData('text/plain'); if (t?.trim()) { e.preventDefault(); usePaste(t, 'replace'); }
+});
+
+/* ---------- files ---------- */
+const say = t => { $('fileMsg').textContent = t; $('fileMsg').hidden = !t; };
+function swapName(old, name) { return tokens(st.sql).map(t => (t.kind === 'word' && t.v.toLowerCase() === old.toLowerCase()) || t.v === quoteName(old) ? quoteName(name) : t.v).join(''); }
+async function importFiles(files, as) {
+  const found = [], errors = [];
+  say('Reading ' + (files.length === 1 ? files[0].name : files.length + ' files') + '…');
+  for (const f of files) try { found.push(...await readFile(f)); } catch (e) { errors.push(e.message); }
+  if (!found.length) { say(errors.join(' ')); return; }
+  remember();
+  const old = cur(), cols = tables[st.at].cols.map(c => c.name).join(), rest = as === 'add' ? st.sheets : st.sheets.filter(s => s !== old), used = new Set(rest.map(s => s.name.toLowerCase()));
+  const made = found.map(f => {
+    let base = f.name.trim().replace(/[^\p{L}\p{N}_]+/gu, '_').replace(/^_+|_+$/g, '') || 'sheet', n, k = 2;
+    if (/^\d|^sqlite_/i.test(base)) base = 't_' + base;
+    for (n = base; used.has(n.toLowerCase()); n = base + '_' + k++); used.add(n.toLowerCase());
+    return { name: n, mode: 'top', types: [], ...gridToSheet(f.grid, 'top') };
+  });
+  if (as === 'add') { st.at = st.sheets.length; st.sheets = [...st.sheets, ...made]; }
+  else {
+    const alone = st.sheets.length === 1;
+    st.sheets = st.sheets.flatMap(s => s === old ? [made[0]] : [s]).concat(made.slice(1));
+    setSQL(alone && toTable(made[0]).cols.map(c => c.name).join() !== cols ? `SELECT *\nFROM ${quoteName(made[0].name)}` : swapName(old.name, made[0].name));
+  }
+  st.sample = false; links = null; $('paste').hidden = true;
+  say((made.length > 1 ? `Added ${made.length} tables: ${made.map(s => s.name).join(', ')}. ` : '') + errors.join(' '));
+  redraw();
+}
+const pickFile = as => { pasteAs = as; $('file').value = ''; $('file').click(); };
+$('upload').onclick = () => pickFile('replace'); $('pasteFile').onclick = () => pickFile(pasteAs);
+$('file').onchange = e => { const f = [...e.target.files]; if (f.length) importFiles(f, pasteAs); };
+addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
+addEventListener('drop', e => { const f = [...(e.dataTransfer?.files || [])]; if (f.length) { e.preventDefault(); importFiles(f, 'replace'); } });
+
+let downloads;
+// Outside Claude, save files with an ordinary browser download.
+if (!window.claude) {
+  downloads = { async save({ filename, data }) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data])); a.download = filename;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  } };
+  $('exp').hidden = false;
+}
+window.claude?.use?.('downloads').then(d => { downloads = d; $('exp').hidden = !d; }).catch(() => {});
+$('exp').addEventListener('click', async e => {
+  const f = e.target.dataset.f; if (!f) return;
+  $('exp').open = false;
+  const label = $('exp').firstElementChild, name = cur().name;
+  if (f !== 'all' && !last) { flash(label, 'No result yet'); return; }
+  try {
+    const data = f === 'csv' ? writeCSV(last.columns, last.rows) : f === 'json' ? writeJSON(last.columns, last.rows)
+      : writeXlsx(f === 'all' ? tables.map(t => ({ name: t.name, cols: t.cols.map(c => c.name), rows: t.rows })) : [{ name: 'Result', cols: last.columns, rows: last.rows }]);
+    await downloads.save({ filename: f === 'all' ? `${name}.xlsx` : `${name}_result.${f}`, data });
+    flash(label, 'Exported');
+  } catch (err) { if (err?.code !== 'declined') flash(label, err?.code === 'rate_limited' ? 'Try again shortly' : 'Couldn’t export here'); }
+});
+document.addEventListener('click', e => { if (!e.target.closest('#exp')) $('exp').open = false; });
+
+/* ---------- editing the sheet ---------- */
+const D = $('data'); let noted = false;
+D.addEventListener('focusin', () => { noted = false; });
+const note1 = () => { if (!noted) { remember(); noted = true; } };
+D.addEventListener('input', e => {
+  const el = e.target, s = cur(), v = el.textContent.replace(/\n/g, ' ');
+  if (el.dataset.h) { note1(); s.names = s.names.with(+el.dataset.h, v); }
+  else if (el.dataset.x) { note1(); const y = +el.parentNode.dataset.y; s.rows[y] = s.rows[y].with(+el.dataset.x, v.trim()); }
+  else return;
+  st.sample = false; $('sample').hidden = true; changed(); refreshTypes();
+});
+D.addEventListener('focusout', e => { if (noted && (e.target.dataset.h || e.target.dataset.x)) drawChips(); });
+D.addEventListener('change', e => { const i = e.target.dataset.t; if (i === undefined) return; remember(); cur().types[i] = e.target.value; changed(); refreshTypes(); drawChips(); });
+D.addEventListener('keydown', e => {
+  const x = e.target.dataset.x; if (!e.target.isContentEditable) return;
+  const y = x === undefined ? -1 : +e.target.parentNode.dataset.y;
+  const to = e.key === 'Enter' || e.key === 'ArrowDown' ? y + 1 : e.key === 'ArrowUp' ? y - 1 : null;
+  if (e.key === 'Escape') return e.target.blur();
+  if (to === null) return;
+  e.preventDefault(); D.querySelector(`tr[data-y="${to}"] td[data-x="${x ?? e.target.dataset.h}"]`)?.focus();
+});
+D.addEventListener('paste', e => {
+  const x0 = e.target.dataset?.x; if (x0 === undefined) return;
+  const t = e.clipboardData.getData('text/plain'); if (!/[\t\n]/.test(t.replace(/\n$/, ''))) return;
+  e.preventDefault(); remember();
+  const s = cur(), y0 = +e.target.parentNode.dataset.y, g = splitQuoted(t.replace(/\r\n?/g, '\n').replace(/\n$/, ''), '\t');
+  const w = Math.max(s.names.length, +x0 + Math.max(...g.map(r => r.length)));
+  while (s.names.length < w) s.names.push('col' + (s.names.length + 1));
+  while (s.rows.length < y0 + g.length) s.rows.push([]);
+  s.rows = s.rows.map((r, y) => Array.from({ length: w }, (_, x) => (g[y - y0]?.[x - x0] ?? r[x] ?? '').trim()));
+  st.sample = false; redraw();
+});
+D.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'moreRows') { rowsShown += PAGE; drawData(); return; }
+  if (b.dataset.del) { remember(); cur().rows.splice(b.dataset.del, 1); links = null; st.sample = false; changed(); drawData(); drawChips(); }
+});
+$('addRow').onclick = () => { remember(); const s = cur(); s.rows.push(s.names.map(() => '')); links = null; rowsShown = Math.max(rowsShown, s.rows.length); changed(); drawData(); D.querySelector('tbody tr:last-child td[data-x]')?.focus(); };
+$('addCol').onclick = () => { remember(); const s = cur(); s.names.push('col' + (s.names.length + 1)); s.rows = s.rows.map(r => [...r, '']); redraw(); const h = [...D.querySelectorAll('[data-h]')].at(-1); h.focus(); getSelection().selectAllChildren(h); };
+$('mode').onchange = e => { remember(); const s = cur(), g = sheetToGrid(s); Object.assign(s, gridToSheet(g, e.target.value), { mode: e.target.value, types: [] }); links = null; redraw(); };
+$('tname').onchange = e => {
+  const s = cur(), old = s.name, name = e.target.value.trim().replace(/\s+/g, '_');
+  if (!name || name === old || /^sqlite_/i.test(name) || st.sheets.some(x => x !== s && x.name.toLowerCase() === name.toLowerCase())) { e.target.value = old; return; }
+  remember(); s.name = name;
+  setSQL(swapName(old, name));
+  redraw();
+};
+$('drop').onclick = () => { remember(); st.sheets = st.sheets.filter((_, i) => i !== st.at); st.at = 0; links = null; redraw(); };
+$('undo').onclick = undo;
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === 'z' && !e.target.closest('input,textarea,[contenteditable]')) { e.preventDefault(); undo(); } });
+$('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { st.at = +b.dataset.tab; rowsShown = PAGE; persist(); drawData(); drawChips(); } };
+
+/* ---------- result ---------- */
+const O = $('out'), rowOf = e => { const r = e.target.closest('[data-r]'); return r ? +r.dataset.r : -1; };
+O.addEventListener('pointerover', e => { if (e.pointerType === 'mouse' && links) mark(rowOf(e) < 0 ? pin : rowOf(e)); });
+O.addEventListener('pointerleave', () => { if (links) mark(); });
+O.addEventListener('click', e => {
+  if (e.target.id === 'moreOut') { outShown += PAGE; drawOut(); return; }
+  const r = rowOf(e); if (r < 0 || !links || String(getSelection())) return;
+  pin = pin === r ? -1 : r; O.querySelectorAll('tbody tr').forEach((t, i) => t.classList.toggle('pin', i === pin));
+  const first = links[pin]?.[0]; if (first && !links[pin].some(x => x.sheet === st.at)) { st.at = first.sheet; drawData(); drawChips(); }
+  mark(); const tr = D.querySelector('tr.on'); if (tr) D.scrollTop = tr.offsetTop - D.clientHeight / 2;
+});
+$('copy').onclick = async () => {
+  const text = toTSV(last.columns, last.rows);
+  try { await navigator.clipboard.writeText(text); flash($('copy'), 'Copied'); }
+  catch {
+    const a = document.createElement('textarea'); a.value = text; document.body.append(a); a.select();
+    flash($('copy'), document.execCommand('copy') ? 'Copied' : 'Copy was blocked'); a.remove();
+  }
+};
+
+/* ---------- start ---------- */
+function start(hot) {
+  let old = hot?.sql !== undefined ? hot : null;
+  if (!old) try { old = JSON.parse(localStorage.getItem(KEY)); } catch {}
+  if (old) { if (!old.sheets?.length) { delete old.sheets; old.at = 0; old.sample = true; } Object.assign(st, old); }
+  st.at = Math.min(st.at, st.sheets.length - 1);
+  setSQL(st.sql); boot(); redraw();
+}
+const hot = window.claude?.hot;
+hot?.ready ? hot.ready(start) : start(hot?.data);
+}
+</script>
+</body>
+</html>
